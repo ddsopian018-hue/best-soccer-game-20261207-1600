@@ -1,107 +1,58 @@
-// Street Cup — every tuning number and colour in one place.
-// The playfield is a fixed 1280x720 logical area; the renderer scales it to the
-// window, so no rule below depends on the screen size.
-export const FIELD = { width: 1280, height: 720 };
+// Chalkboard Cup — the pitch, the teams and the numbers every other file
+// shares. One place for every constant, so a tune is one edit, not a hunt.
+export const VIEW = { width: 1280, height: 800 };
 
-// The pitch sits inside the crowd stands. Goals open beyond the left/right lines.
-export const PITCH = { x0: 70, y0: 100, x1: 1210, y1: 620 };
-export const GOAL = { top: 300, bottom: 420, depth: 30 };
-export const CENTRE = { x: 640, y: 360 };
+export const PITCH = {
+  x: 90, y: 150, width: 1100, height: 560,
+  get x1() { return this.x + this.width; },
+  get y1() { return this.y + this.height; },
+  get cx() { return this.x + this.width / 2; },
+  get cy() { return this.y + this.height / 2; },
+  goalHalf: 62,
+  goalDepth: 30,
+};
 
-export const STEP = 1 / 60;
-export const MATCH_SECONDS = 180; // 3-minute matches
-export const OVERTIME_SECONDS = 60; // golden-goal overtime on a draw
-export const CELEBRATE_SECONDS = 2.6;
+export const MATCH_SECONDS = 120; // a full match is two minutes of play time
+export const PLAY_BURST_SECONDS = 8; // one real-time execution after each plan
+export const MAX_PLAYS = 3; // called plays you may draw per plan phase
+export const GOAL_CELEBRATE_SECONDS = 2.6;
 export const KICKOFF_SECONDS = 1.2;
 
-// 5v5: goalkeeper, two defenders, a midfielder, a striker. Home spots are for the
-// team attacking right (+x); the other team mirrors them across the centre.
-export const ROLES = ['GK', 'DF', 'DF', 'MF', 'ST'];
-export const HOME = [
-  { x: 112, y: 360 },
-  { x: 300, y: 215 },
-  { x: 300, y: 505 },
-  { x: 520, y: 360 },
-  { x: 760, y: 360 },
+export const TEAMS = [
+  {
+    name: 'CHALK', short: 'CHK', attack: 1, // attacks the right-hand goal
+    kit: '#f4f1e4', trim: '#20242c', socks: '#20242c', marker: 'X',
+  },
+  {
+    name: 'SLATE', short: 'SLT', attack: -1, // attacks the left-hand goal
+    kit: '#3f6ea8', trim: '#e8eef6', socks: '#e8eef6', marker: 'O',
+  },
 ];
 
-export const PLAYER = {
-  radius: 14,
-  speed: 252,
-  sprintMul: 1.45,
-  gkSpeed: 232,
-  accel: 2600,
-  staminaMax: 100,
-  staminaDrain: 30, // per second of sprinting
-  staminaRegen: 15, // per second while not sprinting
-  staminaFloor: 20, // must recover past this before sprinting again
-  tackleCooldown: 1.4,
-  tackleLunge: 0.35,
-  stealRadius: 24,
-  stealTick: 1.0,
-  stealChance: 0.25,
-};
-
-export const BALL = {
-  radius: 9,
-  rollDamp: 1.1, // exponential damping per second on the ground
-  airDamp: 0.15,
-  gravity: 900, // px/s^2 pulling the ball's height back down
-  bounce: 0.45,
-  passSpeed: 560,
-  shotBase: 640,
-  shotCharge: 320,
-  maxCharge: 0.7, // seconds of holding shoot to reach full power
-  catchSpeed: 950, // a goalkeeper catches anything slower than this
-};
-
-export const POWERUP = {
-  firstAt: 18, // seconds into a match before the first pickup appears
-  everyMin: 20,
-  everyMax: 28,
-  radius: 22,
-  types: ['TURBO', 'POWER', 'WALL'],
-  durations: { TURBO: 12, POWER: 15, WALL: 12 },
-};
-
-// The cup: quarter-final, semi-final, final. Original names only.
-export const STAGES = [
-  { name: 'QUARTER-FINAL', opponent: 'Harbor Dockers', short: 'DOCKERS', color: '#3b82f6', trim: '#dbeafe', speed: 0.94, aim: 42, react: 0.34 },
-  { name: 'SEMI-FINAL', opponent: 'Neon Vipers', short: 'VIPERS', color: '#22c55e', trim: '#dcfce7', speed: 1.0, aim: 26, react: 0.27 },
-  { name: 'THE FINAL', opponent: 'Crown Royals', short: 'ROYALS', color: '#a855f7', trim: '#f3e8ff', speed: 1.07, aim: 15, react: 0.2 },
+export const FORMATION = [
+  // role, home x (0..1 across the pitch, from own goal), home y (0..1 down it)
+  { role: 'GK', fx: 0.04, fy: 0.50 },
+  { role: 'DF', fx: 0.22, fy: 0.26 },
+  { role: 'DF', fx: 0.22, fy: 0.74 },
+  { role: 'MF', fx: 0.46, fy: 0.30 },
+  { role: 'MF', fx: 0.46, fy: 0.70 },
+  { role: 'FW', fx: 0.68, fy: 0.38 },
+  { role: 'FW', fx: 0.68, fy: 0.62 },
 ];
 
-export const DIFFICULTIES = [
-  { name: 'AMATEUR', speed: 0.88, aim: 46, react: 0.4 },
-  { name: 'PRO', speed: 1.0, aim: 28, react: 0.28 },
-  { name: 'LEGEND', speed: 1.12, aim: 16, react: 0.18 },
-];
-
-export const HOME_TEAM = { name: 'Street Kings', short: 'KINGS', color: '#ef4444', trim: '#fecaca' };
-
-export const PALETTE = {
-  backdrop: '#0b1220',
-  standTop: '#1e293b',
-  standBottom: '#16202f',
-  grassA: '#2fae4e',
-  grassB: '#2a9c46',
-  line: '#f8fafc',
-  goalNet: '#e2e8f0',
-  goalPost: '#f8fafc',
-  ball: '#f8fafc',
-  ballPatch: '#0f172a',
-  panel: '#0f172a',
-  panelEdge: '#334155',
-  text: '#f1f5f9',
-  muted: '#94a3b8',
-  gold: '#fbbf24',
-  clock: '#fbbf24',
-  stamina: '#38bdf8',
-  staminaBack: '#1e293b',
-  confetti: ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7', '#ec4899'],
+export const SPEEDS = {
+  walk: 118, jog: 168, sprint: 238, keeper: 205, ballRoll: 0.86,
 };
+export const STAMINA = { max: 100, sprintDrain: 26, recover: 15, tiredAt: 22 };
+export const BALL = { radius: 9, friction: 0.9, bounce: 0.45, gravity: 1500 };
+export const GOAL_BAR_HEIGHT = 26; // a ball higher than this over the line flies over the bar
+export const SHOT = { minPower: 420, maxPower: 880, lift: 200 };
+export const PASS = { speed: 520, lead: 0.55 };
 
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
-
-/** Where the best cup run is kept between visits (this browser only). */
-export const BEST_KEY = 'street-cup.best-stage';
+export const COLORS = {
+  grassA: '#2f7d3a', grassB: '#2a7034', line: 'rgba(255,255,255,0.92)',
+  chalk: '#f5f2e3', chalkDim: 'rgba(245,242,227,0.55)',
+  board: 'rgba(18,24,30,0.88)', boardEdge: '#f5f2e3',
+  hud: '#10151c', hudText: '#f5f2e3', accent: '#ffd94d',
+  crowdA: '#e2574c', crowdB: '#4c8de2', crowdC: '#f2c14e', crowdD: '#7bc96f',
+};
