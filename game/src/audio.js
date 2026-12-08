@@ -1,4 +1,4 @@
-// Every sound in Chalkboard Cup is synthesised with WebAudio: no audio
+// World Cup 32 — every sound is synthesised with WebAudio: no audio
 // files, no network, nothing to load. The context only starts on a real
 // user gesture, so a headless screenshot run stays silent and safe.
 export class SoundBoard {
@@ -92,8 +92,6 @@ export class SoundBoard {
   }
 
   pass() { this.noise(0.06, 0.12, 900); }
-
-  chalk() { this.noise(0.05, 0.07, 2400); }
 
   cheer() {
     this.noise(1.4, 0.5, 900);

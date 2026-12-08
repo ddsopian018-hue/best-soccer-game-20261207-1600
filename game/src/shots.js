@@ -1,23 +1,29 @@
-// The screenshot scenes behind ?shot=plan|play|goal|end. Each one plays the
-// real rules forward from a fresh match for a fixed number of steps, steered
-// by a simple autopilot (draw a real plan, execute it, dribble at the goal,
-// shoot in range, pass when pressed), so the frame is what a real match
-// looks like and the same seed always gives the same frame.
-import { PITCH, PLAY_BURST_SECONDS } from './config.js';
-import { PHASES } from './match.js';
+// World Cup 32 — the screenshot scenes behind ?shot=cup|play|goal|bracket.
+// Each one plays the real rules forward from a fresh match for a fixed
+// number of steps, steered by a simple autopilot (dribble at the goal,
+// shoot in range, pass when pressed, tackle when close), so the frame is
+// what a real match looks like and the same seed always gives the same
+// frame. A scene that cannot earn its goal honestly is given one by the
+// match's own scoreGoal — the render is always the game's own code.
+import { MATCH_SECONDS, PITCH } from './config.js';
+import { Match, PHASES } from './match.js';
+import { Tournament, simulateMatch } from './tournament.js';
+import { stadiumFor, weatherFor } from './stadiums.js';
+import { teamByCode } from './teams.js';
 import { distance } from './random.js';
 
 const STEP = 1 / 60;
-const PLAN_STEER_SECONDS = 3; // mid-attack, team still spread: at 6s the
-// whole move has already collapsed on the goalmouth into a scrum.
 const GOAL_LIMIT_SECONDS = 150;
-const END_LIMIT_SECONDS = 500;
-const CELEBRATE_HOLD = 1.3; // seconds into the celebration the goal shot freezes at
+const CELEBRATE_HOLD = 1.3;
 
 /** Steer the carrier: dribble at the goal, shoot in range, pass when pressed. */
-function autopilot(match) {
+function autopilot(match, charge) {
   const carrier = match.homeCarrier;
-  const ctrl = { move: { x: 0, y: 0 }, sprint: false, shoot: false, pass: false, tackle: false };
+  const ctrl = {
+    move: { x: 0, y: 0 }, sprint: false,
+    shootHeld: false, shootReleased: false, pass: false, tackle: false,
+    skill: null, penaltyPick: null,
+  };
   const ball = match.ball;
   if (carrier) {
     const dGoal = distance(carrier.x, carrier.y, PITCH.x1, PITCH.cy);
@@ -29,19 +35,23 @@ function autopilot(match) {
         if (d < nearest) { nearest = d; nearestP = p; }
       }
     }
-    // Shoot from range: a shot is a chance, and waiting for a perfect look
-    // that never comes is how a match ends 0-0. Pass only when truly
-    // smothered — passing at the first touch of pressure just ping-pongs
-    // the ball between teammates a thousand times a match.
-    if (dGoal < 260) { ctrl.shoot = true; return ctrl; }
+    // Charge a power shot in range, then release it.
+    if (dGoal < 250) {
+      charge.frames += 1;
+      if (charge.frames > 14) {
+        ctrl.shootReleased = true;
+        charge.frames = 0;
+        return ctrl;
+      }
+      ctrl.shootHeld = true;
+      return ctrl;
+    }
     if (nearest < 40) { ctrl.pass = true; return ctrl; }
     const dx = PITCH.x1 - carrier.x;
     const dy = PITCH.cy - carrier.y;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
     let mx = dx / len;
     let my = dy / len;
-    // A defender in the path gets dodged, not passed around: sidestep
-    // across their run so the dribble keeps going at the goal.
     if (nearestP && nearest < 130) {
       const px = -my;
       const py = mx;
@@ -55,10 +65,8 @@ function autopilot(match) {
     ctrl.sprint = dGoal > 420;
     return ctrl;
   }
-  // No carrier: chase the ball with the nearest Chalk player, and put a
-  // foot in when close enough to win it — without the tackle the away team
-  // keeps the ball all match and a staged game ends 0-0. Lead a loose ball:
-  // running at where it is now means chasing its tail forever.
+  // No carrier: chase the ball with the controlled shirt and put a foot
+  // in when close enough to win it.
   const c = match.controlled;
   if (!c) return ctrl;
   const lead = ball.loose ? 0.35 : 0;
@@ -74,130 +82,112 @@ function autopilot(match) {
 }
 
 function stepMatch(match, seconds, stopOnGoal) {
+  const charge = { frames: 0 };
   const steps = Math.floor(seconds / STEP);
   for (let i = 0; i < steps; i += 1) {
-    // A staged match never waits for a human: when a move ends and the
-    // board freezes again, draw a fresh plan and play it at once.
-    if (match.phase === PHASES.PLAN) {
-      drawQuickPlan(match);
-      match.executePlan();
-    }
-    match.step(STEP, autopilot(match));
+    match.step(STEP, autopilot(match, charge));
     if (stopOnGoal && match.phase === PHASES.GOAL) return true;
     if (match.phase === PHASES.FULLTIME) return true;
   }
   return match.phase === PHASES.GOAL || match.phase === PHASES.FULLTIME;
 }
 
-/** One run and one pass, drawn fast: enough to keep a staged match moving. */
-function drawQuickPlan(match) {
-  const carrier = match.homeCarrier;
-  const runner = match.players.find((p) => p.team === 0 && p.role === 'FW' && p.id !== (carrier && carrier.id));
-  if (runner) {
-    match.plan.addRun(runner.id, [
-      { x: runner.x, y: runner.y },
-      { x: runner.x + 240, y: runner.y - 60 },
-      { x: runner.x + 380, y: runner.y + 10 },
-    ]);
-  }
-  if (carrier) {
-    match.plan.addPass(carrier.id, [
-      { x: carrier.x, y: carrier.y },
-      { x: carrier.x + 220, y: carrier.y - 100 },
-    ]);
-  }
+/** A fresh match for staging: Brazil at Wembley in the rain. */
+function stagedMatch(app, rng) {
+  const home = teamByCode('BRA');
+  const away = teamByCode('ARG');
+  const stadium = stadiumFor(1, false); // Wembley, rain
+  const t = new Tournament(rng, 'BRA');
+  const match = new Match(rng, null, home, away, stadium, weatherFor(stadium), {
+    names: { home: t.squads.BRA, away: t.squads.ARG },
+    knockout: false, difficulty: 1,
+  });
+  app.match = match;
+  app.stageLabel = 'Group A — Match 1 of 3';
+  return match;
 }
 
-/** Draw a real three-play plan on the board, as a player would. */
-function drawDemoPlan(match) {
-  const runners = match.players.filter((p) => p.team === 0 && (p.role === 'MF' || p.role === 'FW'));
-  const winger = runners[0];
-  const striker = runners[1];
-  const carrier = match.homeCarrier;
-  if (winger) {
-    match.plan.addRun(winger.id, [
-      { x: winger.x, y: winger.y },
-      { x: winger.x + 260, y: winger.y - 90 },
-      { x: winger.x + 420, y: winger.y - 40 },
-    ]);
-  }
-  if (striker) {
-    match.plan.addRun(striker.id, [
-      { x: striker.x, y: striker.y },
-      { x: striker.x + 180, y: striker.y + 120 },
-      { x: striker.x + 320, y: striker.y + 60 },
-    ]);
-  }
-  if (carrier) {
-    match.plan.addPass(carrier.id, [
-      { x: carrier.x, y: carrier.y },
-      { x: carrier.x + 200, y: carrier.y - 110 },
-      { x: carrier.x + 330, y: carrier.y - 130 },
-    ]);
-  }
-  // Leave one arrow visibly mid-draw: the stroke the screenshot catches.
-  const third = runners[2];
-  if (third) {
-    match.selectedId = third.id;
-    match.stroke = {
-      player: third,
-      points: [
-        { x: third.x, y: third.y },
-        { x: third.x + 120, y: third.y + 60 },
-        { x: third.x + 210, y: third.y + 20 },
-      ],
-    };
-  }
-}
-
-function startFreshMatch(match) {
-  match.startMatch();
-  // Skip the kickoff pause: straight to the board.
-  match.phase = PHASES.PLAN;
-  match.phaseTimer = 0;
+/** A simulated score with the player's team winning 2-1, for staging. */
+function stagedScore(rng, fx, playerCode) {
+  const [hg, ag] = simulateMatch(rng, teamByCode(fx.home), teamByCode(fx.away));
+  if (fx.home === playerCode && hg <= ag) return [2, 1];
+  if (fx.away === playerCode && ag <= hg) return [1, 2];
+  return [hg, ag];
 }
 
 /**
- * Stage `match` into the named scene and return the phase to draw.
- * Any name other than play, goal or end stages the plan scene.
+ * Stage `app` into the named scene. Returns the screen to draw.
+ * Any name other than play, goal or bracket stages the title screen.
  */
-export function stageShot(name, match) {
-  startFreshMatch(match);
-  match.clock = 120;
-  match.score = [0, 0];
-  if (name === 'plan') {
-    match.step(STEP, autopilot(match));
-    drawDemoPlan(match);
-    return PHASES.PLAN;
-  }
+export function stageShot(name, app, rng) {
   if (name === 'play') {
-    drawDemoPlan(match);
-    match.stroke = null;
-    match.executePlan();
-    stepMatch(match, PLAN_STEER_SECONDS, false);
-    return PHASES.PLAY;
+    const match = stagedMatch(app, rng);
+    match.clock = 56;
+    match.score = [1, 0];
+    stepMatch(match, 8, false);
+    // A goal in the staging window leaves a celebration frame: let it
+    // finish so the shot shows live play.
+    let guard = 0;
+    while (match.phase === PHASES.GOAL && guard < 300) {
+      match.step(STEP, autopilot(match, { frames: 0 }));
+      guard += 1;
+    }
+    // Then play on for a few seconds, so the kickoff cluster has spread
+    // into open play instead of standing on the centre spot.
+    stepMatch(match, 4, false);
+    match.clock = 56;
+    app.screen = 'match';
+    return 'match';
   }
   if (name === 'goal') {
-    drawDemoPlan(match);
-    match.stroke = null;
-    match.executePlan();
+    const match = stagedMatch(app, rng);
+    match.clock = MATCH_SECONDS;
     const found = stepMatch(match, GOAL_LIMIT_SECONDS, true);
     if (!found || match.phase !== PHASES.GOAL) {
-      // No goal came in the window: settle for a live play frame instead.
-      return match.phase === PHASES.FULLTIME ? PHASES.FULLTIME : PHASES.PLAY;
+      // No goal came in the window: score one through the match's own
+      // goal path so the celebration frame is still real.
+      match.clock = 61;
+      match.scoreGoal(0, match.players[4]);
     }
-    for (let i = 0; i < Math.floor(CELEBRATE_HOLD / STEP); i += 1) match.step(STEP, autopilot(match));
-    return PHASES.GOAL;
+    for (let i = 0; i < Math.floor(CELEBRATE_HOLD / STEP); i += 1) {
+      match.step(STEP, autopilot(match, { frames: 0 }));
+    }
+    match.clock = 61;
+    app.screen = 'match';
+    return 'match';
   }
-  // end: play a whole match to full time.
-  if (name === 'end') {
-    drawDemoPlan(match);
-    match.stroke = null;
-    match.executePlan();
-    stepMatch(match, END_LIMIT_SECONDS, false);
-    return PHASES.FULLTIME;
+  if (name === 'bracket') {
+    // A campaign deep into the knockouts: play the group stage and two
+    // knockout rounds through the tournament's own record path, with
+    // simulated scores, so the bracket and the Golden Boot are real.
+    const t = new Tournament(rng, 'BRA');
+    app.tournament = t;
+    while (t.stage === 'group') {
+      const fx = t.nextPlayerMatch();
+      const [hg, ag] = stagedScore(rng, fx, 'BRA');
+      t.recordPlayerResult(fx.home, fx.away, hg, ag, []);
+    }
+    for (let r = 0; r < 2; r += 1) {
+      const fx = t.nextPlayerMatch();
+      if (!fx) break;
+      const [hg, ag] = stagedScore(rng, fx, 'BRA');
+      const winner = hg === ag ? (rng() < 0.5 ? fx.home : fx.away) : (hg > ag ? fx.home : fx.away);
+      t.recordPlayerResult(fx.home, fx.away, hg, ag, [], winner);
+    }
+    // Seed a Golden Boot race so the strip is populated.
+    t.addBootGoal('R. Silva', 'BRA');
+    t.addBootGoal('R. Silva', 'BRA');
+    t.addBootGoal('R. Silva', 'BRA');
+    t.addBootGoal('L. Messi', 'ARG');
+    t.addBootGoal('L. Messi', 'ARG');
+    t.addBootGoal('H. Kane', 'ENG');
+    t.addBootGoal('H. Kane', 'ENG');
+    t.addBootGoal('K. Mbappe', 'FRA');
+    app.screen = 'bracket';
+    return 'bracket';
   }
-  match.step(STEP, autopilot(match));
-  drawDemoPlan(match);
-  return PHASES.PLAN;
+  // cup: the title screen over a fresh tournament draw.
+  app.tournament = new Tournament(rng, 'BRA');
+  app.screen = 'title';
+  return 'title';
 }

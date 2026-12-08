@@ -1,45 +1,60 @@
-// Seeded chance for Chalkboard Cup. The same seed replays the same match,
-// which is what makes the screenshot scenes repeatable frame for frame.
+// World Cup 32 — a tiny seeded random source, so a match staged for a
+// screenshot is the same match every time it is staged. The game never
+// reads Math.random() directly; every roll goes through an rng made here.
 export function makeRng(seed) {
-  let state = (seed >>> 0) || 0x9e3779b9;
-  const next = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+  let a = seed >>> 0;
+  return function next() {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  return {
-    next,
-    range(min, max) { return min + next() * (max - min); },
-    int(min, max) { return min + Math.floor(next() * (max - min + 1)); },
-    pick(list) { return list[Math.floor(next() * list.length)]; },
-    chance(p) { return next() < p; },
-    /** A shuffled copy of `list`, in place order by the same seed. */
-    shuffle(list) {
-      const out = list.slice();
-      for (let i = out.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(next() * (i + 1));
-        [out[i], out[j]] = [out[j], out[i]];
-      }
-      return out;
-    },
-  };
 }
 
+/** A float in [min, max). */
+export function range(rng, min, max) {
+  return min + rng() * (max - min);
+}
+
+/** An integer in [min, max]. */
+export function intIn(rng, min, max) {
+  return min + Math.floor(rng() * (max - min + 1));
+}
+
+/** One element of `list`, uniformly. */
+export function pick(rng, list) {
+  return list[Math.floor(rng() * list.length)];
+}
+
+/** A copy of `list` shuffled in place order by the rng. */
+export function shuffled(rng, list) {
+  const out = list.slice();
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const t = out[i];
+    out[i] = out[j];
+    out[j] = t;
+  }
+  return out;
+}
+
+/** Clamp `v` into [min, max]. */
 export function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
 }
 
-export function distance(ax, ay, bx, by) {
-  const dx = bx - ax;
-  const dy = by - ay;
+/** Straight-line distance between two points. */
+export function distance(x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
   return Math.sqrt(dx * dx + dy * dy);
 }
 
-/** Unit vector from (ax, ay) toward (bx, by); (1, 0) when the points coincide. */
-export function toward(ax, ay, bx, by) {
-  const dx = bx - ax;
-  const dy = by - ay;
+/** Unit vector from (x1, y1) toward (x2, y2); (1, 0) when they coincide. */
+export function toward(x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
   const len = Math.sqrt(dx * dx + dy * dy) || 1;
   return { x: dx / len, y: dy / len };
 }

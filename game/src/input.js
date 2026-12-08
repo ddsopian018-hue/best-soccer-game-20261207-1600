@@ -1,25 +1,19 @@
-// Keyboard and mouse for Chalkboard Cup. Held keys steer; single presses
-// are queued as edges and taken once, so a tap between frames is never
-// lost or counted twice. The pointer reports press / drag / release in
-// pitch coordinates, which is what the chalkboard drawing needs.
-import { VIEW } from './config.js';
-
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const UP = new Set(['ArrowUp', 'KeyW']);
-const DOWN = new Set(['ArrowDown', 'KeyS']);
-const SPRINT = new Set(['ShiftLeft', 'ShiftRight']);
+// World Cup 32 — keyboard and mouse. Held keys steer; single presses are
+// queued as edges and taken once, so a tap between frames is never lost
+// or counted twice. The pointer reports press and release in stage
+// coordinates, which is what the team-select grid and the penalty
+// shootout need.
+import { STAGE_H, STAGE_W } from './config.js';
 
 export class Input {
   constructor(canvas) {
     this.canvas = canvas;
     this.held = new Set();
     this.pressed = new Set(); // edge-triggered, drained by takePressed()
-    this.pointer = { x: VIEW.width / 2, y: VIEW.height / 2 };
+    this.pointer = { x: STAGE_W / 2, y: STAGE_H / 2 };
     this.pointerDown = false;
     this.pressPoint = null; // where the current press started, or null
     this.releasedPoint = null; // where the last press ended, taken once
-    this.wheel = 0;
 
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Tab') e.preventDefault();
@@ -32,30 +26,29 @@ export class Input {
     window.addEventListener('blur', () => { this.held.clear(); this.pointerDown = false; });
 
     canvas.addEventListener('pointerdown', (e) => {
-      const at = this.toPitch(e.clientX, e.clientY);
+      const at = this.toStage(e.clientX, e.clientY);
       this.pointer = at;
       this.pointerDown = true;
       this.pressPoint = at;
-      // Keep the drag tracked even if the pointer leaves the canvas edge.
       try { canvas.setPointerCapture(e.pointerId); } catch { /* older browsers */ }
     });
     canvas.addEventListener('pointermove', (e) => {
-      this.pointer = this.toPitch(e.clientX, e.clientY);
+      this.pointer = this.toStage(e.clientX, e.clientY);
     });
     window.addEventListener('pointerup', (e) => {
       if (!this.pointerDown) return;
       this.pointerDown = false;
-      this.releasedPoint = this.toPitch(e.clientX, e.clientY);
+      this.releasedPoint = this.toStage(e.clientX, e.clientY);
       this.pressPoint = null;
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  toPitch(clientX, clientY) {
+  toStage(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
     return {
-      x: ((clientX - rect.left) / rect.width) * VIEW.width,
-      y: ((clientY - rect.top) / rect.height) * VIEW.height,
+      x: ((clientX - rect.left) / rect.width) * STAGE_W,
+      y: ((clientY - rect.top) / rect.height) * STAGE_H,
     };
   }
 
